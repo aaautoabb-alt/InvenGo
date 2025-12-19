@@ -25,9 +25,6 @@ const AreaPage: React.FC<AreaPageProps> = ({ area, onBack, onNavigate }) => {
             if (view === 'stock') {
                 setView('stock_abb');
             }
-            // 'equipment' remains 'equipment'
-            // 'dashboard' remains 'dashboard'
-            // 'customer_form' remains 'customer_form' (maps to ABB)
         } 
         // Switching FROM E/WTP (or between simple areas)
         else {
@@ -36,8 +33,6 @@ const AreaPage: React.FC<AreaPageProps> = ({ area, onBack, onNavigate }) => {
             } else if (view === 'customer_form_supcon') {
                 setView('customer_form');
             }
-            // 'stock' remains 'stock' (between Pulp2 and NPP11)
-            // 'equipment' remains 'equipment'
         }
     }
 
@@ -45,15 +40,14 @@ const AreaPage: React.FC<AreaPageProps> = ({ area, onBack, onNavigate }) => {
     const otherAreas = Object.values(Area).filter(a => a !== area);
 
     const renderDashboard = () => {
-        const createStockLabel = isEwtp ? "Create Stock Entry (ABB)" : "Create Stock Entry";
+        const createStockLabel = isEwtp ? "Create Stock (ABB)" : "Create Stock Entry";
         
-        // Adjusted grid layout: max-w-3xl (was 4xl) and gap-4 (was 5) for smaller blocks
         return (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-8 max-w-3xl mx-auto">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mt-4 max-w-5xl mx-auto">
                 {isEwtp ? (
                     <>
-                        <DashboardButton icon={<ClipboardListIcon />} label="Stock & Status (ABB)" onClick={() => setView('stock_abb')} />
-                        <DashboardButton icon={<ClipboardListIcon />} label="Stock & Status (SUPCON)" onClick={() => setView('stock_supcon')} />
+                        <DashboardButton icon={<ClipboardListIcon />} label="Stock (ABB)" onClick={() => setView('stock_abb')} />
+                        <DashboardButton icon={<ClipboardListIcon />} label="Stock (SUPCON)" onClick={() => setView('stock_supcon')} />
                     </>
                 ) : (
                     <DashboardButton icon={<ClipboardListIcon />} label="Stock & Status" onClick={() => setView('stock')} />
@@ -61,7 +55,7 @@ const AreaPage: React.FC<AreaPageProps> = ({ area, onBack, onNavigate }) => {
                 <DashboardButton icon={<WrenchScrewdriverIcon />} label="Current Equipment" onClick={() => setView('equipment')} />
                 <DashboardButton icon={<DocumentPlusIcon />} label={createStockLabel} onClick={() => setView('customer_form')} />
                 {isEwtp && (
-                    <DashboardButton icon={<DocumentPlusIcon />} label="Create Stock Entry (SUPCON)" onClick={() => setView('customer_form_supcon')} />
+                    <DashboardButton icon={<DocumentPlusIcon />} label="Create Stock (SUPCON)" onClick={() => setView('customer_form_supcon')} />
                 )}
             </div>
         );
@@ -79,9 +73,17 @@ const AreaPage: React.FC<AreaPageProps> = ({ area, onBack, onNavigate }) => {
                 return <SheetDataViewer title="Current Equipment" area={area} dataType="equipment" />;
             case 'customer_form':
                 const formTitle = area === Area.EWTP ? "Create Stock Entry (ABB)" : "Create Stock Entry";
-                return <CreateCustomerForm area={area} formTitle={formTitle} formVariant={area === Area.EWTP ? 'abb' : undefined} />;
+                return (
+                    <div className="mt-2">
+                        <CreateCustomerForm area={area} formTitle={formTitle} formVariant={area === Area.EWTP ? 'abb' : undefined} />
+                    </div>
+                );
             case 'customer_form_supcon':
-                return <CreateCustomerForm area={area} formTitle="Create Stock Entry (SUPCON)" formVariant="supcon" />;
+                return (
+                    <div className="mt-2">
+                        <CreateCustomerForm area={area} formTitle="Create Stock Entry (SUPCON)" formVariant="supcon" />
+                    </div>
+                );
             default:
                 return renderDashboard();
         }
@@ -90,35 +92,44 @@ const AreaPage: React.FC<AreaPageProps> = ({ area, onBack, onNavigate }) => {
     const isDashboardView = view === 'dashboard';
 
     return (
-        <div>
-            <div className="flex items-center justify-between mb-8">
-                <button
-                    onClick={onBack}
-                    className="bg-teal hover:opacity-90 text-cream font-bold py-2 px-4 rounded-lg flex items-center transition-colors duration-200"
-                >
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
-                        <path fillRule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
-                    </svg>
-                    Back
-                </button>
-                <h2 className="text-4xl font-semibold text-center text-pale-yellow hidden md:block">
-                    {area === Area.EWTP ? 'ETP and WTP' : area}
-                </h2>
-                 <div className="flex items-center gap-2">
+        <div className="animate-fadeIn">
+            <div className="grid grid-cols-3 items-center mb-8">
+                {/* Left: Back Button */}
+                <div className="flex justify-start">
+                    <button
+                        onClick={isDashboardView ? onBack : () => setView('dashboard')}
+                        className="bg-teal hover:bg-teal/80 text-cream font-bold py-2 px-4 sm:px-6 rounded-lg flex items-center transition-all duration-200 shadow-md border border-charcoal/20 text-sm sm:text-base"
+                    >
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-2" viewBox="0 0 20 20" fill="currentColor">
+                            <path fillRule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
+                        </svg>
+                        Back
+                    </button>
+                </div>
+                
+                {/* Center: Title */}
+                <div className="text-center">
+                    <h2 className="text-2xl sm:text-4xl md:text-5xl font-bold text-pale-yellow tracking-tight">
+                        {area === Area.EWTP ? 'E/WTP' : area}
+                    </h2>
+                </div>
+
+                {/* Right: Area Switchers */}
+                 <div className="flex justify-end gap-2">
                     {otherAreas.map(otherArea => (
                         <button
                             key={otherArea}
                             onClick={() => onNavigate(otherArea)}
-                            className="bg-teal hover:opacity-90 text-cream font-semibold py-2 px-4 rounded-lg shadow-md transition-colors duration-300 ease-in-out text-sm"
+                            className="bg-teal hover:bg-teal/80 text-cream font-bold py-1.5 px-3 sm:py-2 sm:px-4 rounded-lg border border-charcoal/10 transition-all duration-300 text-[10px] sm:text-xs md:text-sm uppercase tracking-wider shadow-sm"
                             title={`Switch to ${otherArea}`}
                         >
-                            {otherArea}
+                            {otherArea === Area.EWTP ? 'E/WTP' : otherArea}
                         </button>
                     ))}
                 </div>
             </div>
             
-            <div className="mt-8">
+            <div className="mt-4">
                 {renderView()}
             </div>
         </div>

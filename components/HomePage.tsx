@@ -1,7 +1,7 @@
 
 import React, { useState } from 'react';
 import { Area, MenuSection } from '../types';
-import { ShieldCheckIcon, CogIcon, LinkIcon, PlusCircleIcon } from './icons';
+import { ShieldCheckIcon, CogIcon, LinkIcon, PlusCircleIcon, ClipboardListIcon } from './icons';
 import SheetDataViewer from './SheetDataViewer';
 import CreatePmUpsForm from './CreatePmUpsForm';
 import CreatePmAc450Form from './CreatePmAc450Form';
@@ -22,10 +22,10 @@ const HomePage: React.FC<HomePageProps> = ({ onNavigate, currentSection, onSecti
   const [isCreatingPm, setIsCreatingPm] = useState(false);
   const [isCreatingAc450, setIsCreatingAc450] = useState(false);
 
-  const MenuButton: React.FC<{ label: string; icon?: React.ReactElement; onClick: () => void; description?: string; isSmall?: boolean }> = ({ label, icon, onClick, description, isSmall }) => (
+  const MenuButton: React.FC<{ label: string; icon?: React.ReactElement; onClick: () => void; description?: string; isSmall?: boolean; variant?: 'yellow' | 'teal' }> = ({ label, icon, onClick, description, isSmall, variant = 'yellow' }) => (
     <button
       onClick={onClick}
-      className={`bg-pale-yellow hover:opacity-90 text-charcoal font-bold rounded-lg shadow-xl transform hover:-translate-y-1 transition-all duration-300 ease-in-out w-full text-center flex flex-col items-center justify-center h-full ${isSmall ? 'py-6 px-4' : 'py-10 px-6'}`}
+      className={`${variant === 'yellow' ? 'bg-pale-yellow text-charcoal' : 'bg-teal text-cream'} hover:opacity-90 font-bold rounded-lg shadow-xl transform hover:-translate-y-1 transition-all duration-300 ease-in-out w-full text-center flex flex-col items-center justify-center h-full ${isSmall ? 'py-6 px-4' : 'py-10 px-6'}`}
     >
       {icon && icon}
       <span className={`${isSmall ? 'text-xl' : 'text-2xl'} tracking-wide ${isSmall ? 'mt-1' : 'mt-4'}`}>{label}</span>
@@ -69,20 +69,42 @@ const HomePage: React.FC<HomePageProps> = ({ onNavigate, currentSection, onSecti
   );
 
   const renderSpareParts = () => (
-      <div className="space-y-2">
+      <div className="space-y-6">
           <div className="w-full flex justify-start">
              <button onClick={() => onSectionChange('main')} className="bg-teal hover:opacity-90 text-cream font-bold py-2 px-4 rounded-lg flex items-center transition-colors duration-200">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
                     <path fillRule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
                 </svg>
-                Back
+                Back to Main Menu
              </button>
           </div>
-          <h2 className="text-2xl font-light text-pale-yellow text-center pb-2">Select Area</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-3xl mx-auto">
-            <AreaSelectButton label={Area.PULP2} onClick={() => onNavigate(Area.PULP2)} />
-            <AreaSelectButton label={Area.NPP11} onClick={() => onNavigate(Area.NPP11)} />
-            <AreaSelectButton label={Area.EWTP} onClick={() => onNavigate(Area.EWTP)} />
+          
+          <div className="text-center">
+              <h2 className="text-2xl font-light text-pale-yellow pb-2">Inventory Management</h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto">
+            <MenuButton 
+                label={Area.PULP2} 
+                icon={<ClipboardListIcon />}
+                onClick={() => onNavigate(Area.PULP2)}
+                isSmall={true}
+                variant="teal"
+            />
+            <MenuButton 
+                label={Area.NPP11} 
+                icon={<ClipboardListIcon />}
+                onClick={() => onNavigate(Area.NPP11)}
+                isSmall={true}
+                variant="teal"
+            />
+            <MenuButton 
+                label={Area.EWTP} 
+                icon={<ClipboardListIcon />}
+                onClick={() => onNavigate(Area.EWTP)}
+                isSmall={true}
+                variant="teal"
+            />
           </div>
       </div>
   );

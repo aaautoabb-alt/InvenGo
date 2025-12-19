@@ -233,7 +233,8 @@ const CreatePmUpsForm: React.FC<CreatePmUpsFormProps> = ({ scriptUrl, onCancel, 
         setTagnameOptions([...new Set(tags)]);
 
         const boxes = filteredData.map(item => item.powerBox);
-        const uniqueBoxes = [...new Set(boxes)].filter(b => b !== undefined && b !== null && b !== '');
+        // Fix: Explicitly cast uniqueBoxes to string[] to resolve TypeScript 'unknown' errors
+        const uniqueBoxes = [...new Set(boxes)].filter(b => b !== undefined && b !== null && b !== '') as string[];
         uniqueBoxes.sort((a, b) => {
              const numA = parseInt(a.replace(/\D/g, ''), 10);
              const numB = parseInt(b.replace(/\D/g, ''), 10);

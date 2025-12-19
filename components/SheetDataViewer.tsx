@@ -7,7 +7,7 @@ interface SheetDataViewerProps {
     title: string;
     area: Area;
     dataType: 'stock' | 'stock_abb' | 'stock_supcon' | 'equipment' | 'pm_ups' | 'pm_ac450';
-    customScriptUrl?: string; // Optional prop for custom backend URL
+    customScriptUrl?: string;
 }
 
 const DEFAULT_GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx03kVQ0fRNdbIeE0e9hfhiWAIj4F2iPT25B06WVoZwSZLl60-1ef8ypap3FST8L_F4/exec';
@@ -18,13 +18,20 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [selectedType, setSelectedType] = useState<string>('All');
+    const [selectedAreaFilter, setSelectedAreaFilter] = useState<string>('All');
+    const [selectedCabinet, setSelectedCabinet] = useState<string>('All');
     const [searchTerm, setSearchTerm] = useState<string>('');
+    const [showSearch, setShowSearch] = useState(false);
     const [previewImage, setPreviewImage] = useState<{ url: string, title: string } | null>(null);
+    const [viewingCabinetRow, setViewingCabinetRow] = useState<string[] | null>(null);
+    
     const isMountedRef = useRef(true);
+    const searchInputRef = useRef<HTMLInputElement>(null);
 
     const isPMView = useMemo(() => dataType === 'pm_ups' || dataType === 'pm_ac450', [dataType]);
-    const isAc450 = useMemo(() => dataType === 'pm_ac450', [dataType]);
-    const headerRowCount = useMemo(() => (isPMView ? 1 : (dataType.includes('stock') ? 1 : 4)), [isPMView, dataType]);
+    const isStockView = useMemo(() => dataType.includes('stock'), [dataType]);
+    const isEquipmentView = useMemo(() => dataType === 'equipment', [dataType]);
+    const headerRowCount = useMemo(() => (isPMView ? 1 : (isStockView ? 1 : 4)), [isPMView, isStockView, dataType]);
 
     useEffect(() => { isMountedRef.current = true; return () => { isMountedRef.current = false; }; }, []);
     
@@ -41,7 +48,10 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
             .then(res => res.json())
             .then(result => {
                 if (!isMountedRef.current) return;
-                if (result.success && Array.isArray(result.data)) { setData(result.data); if (isInitialLoad) setError(null); }
+                if (result.success && Array.isArray(result.data)) { 
+                    setData(result.data); 
+                    if (isInitialLoad) setError(null); 
+                }
                 else throw new Error(result.error || 'Invalid data');
             })
             .catch(err => { if (isMountedRef.current && isInitialLoad) setError(err.message); })
@@ -50,49 +60,21 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
     
     useEffect(() => {
         fetchData(true);
+        setSelectedType('All');
+        setSelectedAreaFilter('All');
+        setSelectedCabinet('All');
+        setSearchTerm('');
+        setShowSearch(false);
+        setViewingCabinetRow(null);
+        
         const intervalId = setInterval(() => fetchData(false), 60000);
         return () => clearInterval(intervalId);
     }, [fetchData]);
 
-    const renderCellValue = (value: any, header: string) => {
-        if (!value || String(value).trim() === '') return '-';
-        const lowerHeader = header.toLowerCase();
-        const strValue = String(value);
-        
-        const isImageColumn = lowerHeader.includes('pic') || lowerHeader.includes('photo') || lowerHeader.includes('image');
-        const isBase64 = strValue.startsWith('data:image');
-        const isUrl = strValue.startsWith('http');
-        
-        if (isImageColumn && (isBase64 || isUrl)) {
-            return (
-                <button 
-                    onClick={() => setPreviewImage({ url: strValue, title: header })}
-                    className="relative group inline-flex items-center justify-center p-0.5 bg-charcoal/20 rounded border border-charcoal/30 hover:border-pale-yellow transition-all shadow-sm focus:outline-none focus:ring-2 focus:ring-pale-yellow"
-                >
-                    <img src={strValue} alt={header} className="h-12 w-16 object-cover rounded-sm" onError={(e) => { (e.target as HTMLImageElement).parentElement!.style.display = 'none'; }} />
-                    <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-black/40 transition-opacity rounded-sm">
-                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-                    </div>
-                </button>
-            );
-        }
-
-        if (lowerHeader.includes('date') || lowerHeader.includes('time')) {
-            try {
-                if (/^\d{2}\/\d{2}\/\d{4}/.test(strValue)) return strValue.split(' ')[0];
-                const date = new Date(value);
-                if (!isNaN(date.getTime())) return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`;
-            } catch (e) { return strValue; }
-        }
-        return strValue;
-    };
-
     const processedData = useMemo(() => {
-        if (!data || data.length === 0) return data;
-        let resultData = data;
-        if (isPMView) {
-            const headers = resultData[0];
-            const body = resultData.slice(1);
+        if (isPMView && data && data.length > 0) {
+            const headers = data[0];
+            const body = data.slice(1);
             body.sort((a, b) => {
                 const dateA = new Date(a[1]);
                 const dateB = new Date(b[1]);
@@ -102,69 +84,250 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
             });
             return [headers, ...body];
         }
-        return resultData;
-    }, [data, dataType, isPMView]);
+        return data; 
+    }, [data, isPMView]);
+
+    const { areaIdx, cabIdx } = useMemo(() => {
+        if (!isEquipmentView || !processedData || processedData.length === 0) return { areaIdx: 0, cabIdx: 1 };
+        const h = processedData[0].map(v => String(v).toLowerCase().trim());
+        const a = h.indexOf('area');
+        const c = h.indexOf('cabinet');
+        return { areaIdx: a !== -1 ? a : 0, cabIdx: c !== -1 ? c : 1 };
+    }, [processedData, isEquipmentView]);
+
+    const { types, typeColumnIndex } = useMemo(() => {
+        if (!isStockView || !processedData || processedData.length <= headerRowCount) return { types: [], typeColumnIndex: -1 };
+        const typeIdx = processedData[0].findIndex(h => String(h).toLowerCase().trim() === 'type');
+        if (typeIdx === -1) return { types: [], typeColumnIndex: -1 };
+        const unique = new Set<string>();
+        for (let i = headerRowCount; i < processedData.length; i++) {
+            const val = processedData[i][typeIdx] ? String(processedData[i][typeIdx]).trim() : '';
+            // Only add types that are not empty, not a dash, and not zero
+            if (val && val !== '-' && val !== '0') unique.add(val);
+        }
+        return { types: ['All', ...Array.from(unique).sort()], typeColumnIndex: typeIdx };
+    }, [processedData, isStockView, headerRowCount]);
+
+    const { areas, cabinets } = useMemo(() => {
+        if (!isEquipmentView || !processedData || processedData.length <= headerRowCount) return { areas: [], cabinets: [] };
+        const uniqueAreas = new Set<string>();
+        const uniqueCabinets = new Set<string>();
+        for (let i = headerRowCount; i < processedData.length; i++) {
+            const row = processedData[i];
+            if (row[areaIdx]) uniqueAreas.add(String(row[areaIdx]));
+            if (selectedAreaFilter === 'All' || row[areaIdx] === selectedAreaFilter) {
+                if (row[cabIdx]) uniqueCabinets.add(String(row[cabIdx]));
+            }
+        }
+        return { areas: ['All', ...Array.from(uniqueAreas).sort()], cabinets: ['All', ...Array.from(uniqueCabinets).sort()] };
+    }, [processedData, isEquipmentView, selectedAreaFilter, areaIdx, cabIdx, headerRowCount]);
 
     const filteredBodyRows = useMemo(() => {
         let rows = processedData?.slice(headerRowCount) || [];
+        
+        if (isStockView && typeColumnIndex !== -1) {
+            // First pass: Only show rows that actually have a valid type
+            rows = rows.filter(r => {
+                const val = r[typeColumnIndex] ? String(r[typeColumnIndex]).trim() : '';
+                return val !== '' && val !== '-' && val !== '0';
+            });
+            
+            // Second pass: Filter by selected type dropdown
+            if (selectedType !== 'All') {
+                rows = rows.filter(r => String(r[typeColumnIndex]).trim() === selectedType);
+            }
+        }
+        
+        if (isEquipmentView) {
+            if (selectedAreaFilter !== 'All') rows = rows.filter(r => r[areaIdx] === selectedAreaFilter);
+            if (selectedCabinet !== 'All') rows = rows.filter(r => r[cabIdx] === selectedCabinet);
+        }
+        
         if (searchTerm) {
             const term = searchTerm.toLowerCase();
             rows = rows.filter(r => r.some(c => c && String(c).toLowerCase().includes(term)));
         }
         return rows;
-    }, [processedData, searchTerm, headerRowCount]);
+    }, [processedData, searchTerm, selectedType, selectedAreaFilter, selectedCabinet, headerRowCount, isStockView, isEquipmentView, typeColumnIndex, areaIdx, cabIdx]);
 
-    if (loading) return <div className="flex flex-col items-center justify-center p-12 bg-teal rounded-lg"><LoadingSpinner /><p className="mt-4 text-cream/70">กำลังดึงข้อมูล...</p></div>;
-    if (error) return <div className="flex flex-col items-center justify-center p-8 bg-red-500/10 border border-red-500 text-red-300 rounded-lg"><ErrorIcon /><h3 className="text-xl font-semibold mt-4">เกิดข้อผิดพลาด</h3><p>{error}</p></div>;
+    const renderCabinetDetails = () => {
+        if (!viewingCabinetRow || !processedData) return null;
+        const row = viewingCabinetRow;
+        const h2 = processedData[1]; 
+        const h3 = processedData[2]; 
+        const h4 = processedData[3];
 
-    const headers = processedData?.[0] || [];
+        const getCategory = (idx: number) => {
+            if (idx >= 2 && idx <= 18) return 'Control System Accessory';
+            if (idx >= 20 && idx <= 28) return 'I/O Card';
+            if (idx >= 30 && idx <= 47) return 'Terminal Card';
+            if (idx >= 49 && idx <= 61) return 'Power Supply';
+            if (idx >= 63 && idx <= 71) return 'Communications Card';
+            if (idx >= 72 && idx <= 175) return 'Other';
+            if (idx >= 177 && idx <= 194) return 'SUPCON';
+            if (idx >= 196 && idx <= 222) return 'PC SERVERS';
+            return null;
+        };
+
+        const groups: Record<string, { name: string, value: string }[]> = {};
+        for (let i = 2; i < row.length; i++) {
+            const val = String(row[i] || '').trim();
+            if (val === '' || val === '-' || val === '0') continue;
+            const cat = getCategory(i);
+            if (!cat) continue;
+            if (!groups[cat]) groups[cat] = [];
+            const nameParts = [];
+            if (h2 && h2[i] && String(h2[i]).trim() !== '-') nameParts.push(String(h2[i]).trim());
+            if (h3 && h3[i] && String(h3[i]).trim() !== '-') nameParts.push(String(h3[i]).trim());
+            if (h4 && h4[i] && String(h4[i]).trim() !== '-') nameParts.push(String(h4[i]).trim());
+            const name = nameParts.join(' ').trim();
+            groups[cat].push({ name: name || `Col ${i+1}`, value: val });
+        }
+
+        const order = ['Control System Accessory', 'I/O Card', 'Terminal Card', 'Power Supply', 'Communications Card', 'SUPCON', 'PC SERVERS', 'Other'];
+
+        return (
+            <div className="animate-fadeIn space-y-6">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-pale-yellow/20 pb-4">
+                    <div>
+                        <h4 className="text-xl font-black text-pale-yellow uppercase tracking-tight">Cabinet: {row[cabIdx]}</h4>
+                        <p className="text-cream/60 text-xs font-bold">Area: {row[areaIdx]}</p>
+                    </div>
+                    <button onClick={() => setViewingCabinetRow(null)} className="bg-charcoal/50 hover:bg-charcoal text-cream px-6 py-2 rounded-full border border-pale-yellow/30 transition-all font-bold text-sm flex items-center gap-2 group">
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 transform group-hover:-translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+                        BACK TO LIST
+                    </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pb-12">
+                    {order.map(cat => {
+                        const items = groups[cat];
+                        if (!items || items.length === 0) return null;
+                        return (
+                            <div key={cat} className="bg-charcoal/40 rounded-xl border border-white/10 overflow-hidden shadow-lg flex flex-col hover:border-pale-yellow/40 transition-colors">
+                                <div className="bg-charcoal/80 px-4 py-3 border-b border-white/10 flex justify-between items-center">
+                                    <h5 className="text-pale-yellow text-[10px] font-black uppercase tracking-widest">{cat}</h5>
+                                    <span className="text-[10px] text-cream/40">{items.length} units</span>
+                                </div>
+                                <div className="p-4 flex-1 space-y-2.5">
+                                    {items.map((item, idx) => (
+                                        <div key={idx} className="flex justify-between items-start gap-4 group/item">
+                                            <span className="text-cream/80 text-[11px] leading-tight group-hover/item:text-cream">{item.name}</span>
+                                            <span className="bg-pale-yellow text-charcoal px-2 py-0.5 rounded shadow-sm font-black text-[10px] min-w-[28px] text-center shrink-0">{item.value}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+        );
+    };
+
+    if (loading) return <div className="flex flex-col items-center justify-center p-12 bg-teal rounded-lg"><LoadingSpinner /><p className="mt-4 text-cream/70">Loading Inventory Data...</p></div>;
+    if (error) return <div className="flex flex-col items-center justify-center p-8 bg-red-500/10 border border-red-500 text-red-300 rounded-lg"><ErrorIcon /><h3 className="text-xl font-semibold mt-4">Load Failed</h3><p>{error}</p></div>;
 
     return (
-        <div className="bg-teal p-4 sm:p-6 rounded-lg shadow-xl border border-charcoal/20">
-            <div className="flex items-center justify-between mb-6">
-                <div className="w-8"></div>
-                <h3 className="text-2xl font-semibold text-center text-pale-yellow">{title}</h3>
+        <div className="bg-teal/80 p-4 sm:p-8 rounded-xl shadow-2xl border border-charcoal/20 backdrop-blur-sm animate-fadeIn">
+            <div className="flex items-center mb-8 relative">
+                <button onClick={() => setShowSearch(!showSearch)} className={`p-2 rounded-full transition-all flex items-center justify-center ${showSearch ? 'bg-pale-yellow text-charcoal' : 'text-cream hover:bg-charcoal/30'}`}><SearchIcon className="h-6 w-6" /></button>
+                <h3 className="flex-1 text-2xl sm:text-3xl font-bold text-center text-cream uppercase tracking-tight mx-4">{title}</h3>
                 <button onClick={() => fetchData(false)} className="text-cream hover:text-pale-yellow p-2 rounded-full hover:bg-charcoal/30 transition-all"><RefreshIcon className={`h-6 w-6 ${isRefreshing ? 'animate-spin' : ''}`} /></button>
             </div>
             
-            <div className="mb-6 relative max-w-md">
-                <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"><SearchIcon className="h-5 w-5 text-cream/50" /></span>
-                <input type="text" className="block w-full pl-10 pr-3 py-2 border border-charcoal rounded-md bg-charcoal/50 text-cream placeholder-cream/50 sm:text-sm focus:ring-2 focus:ring-pale-yellow outline-none" placeholder="ค้นหาข้อมูล..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
-            </div>
+            {!viewingCabinetRow && (
+                <div className="mb-6 space-y-4">
+                    {showSearch && (
+                        <div className="relative w-full animate-fadeIn">
+                            <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none"><SearchIcon className="h-5 w-5 text-cream/50" /></span>
+                            <input ref={searchInputRef} type="text" className="block w-full pl-12 pr-12 py-3 border border-charcoal/40 rounded-lg bg-charcoal/30 text-cream placeholder-cream/40 sm:text-base focus:ring-2 focus:ring-pale-yellow outline-none transition-all" placeholder="Search..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+                        </div>
+                    )}
+                    {isEquipmentView && (
+                        <div className="flex flex-row gap-4 items-end">
+                            <div className="flex-1 max-w-[200px]"><label className="text-cream/80 text-[10px] font-bold uppercase mb-1 block">Area:</label>
+                                <select value={selectedAreaFilter} onChange={(e) => { setSelectedAreaFilter(e.target.value); setSelectedCabinet('All'); }} className="w-full px-3 py-2 bg-charcoal/40 border border-charcoal/20 rounded-lg text-cream text-sm font-bold focus:ring-2 focus:ring-pale-yellow outline-none">
+                                    {areas.map(a => <option key={a} value={a} className="bg-charcoal">{a}</option>)}
+                                </select>
+                            </div>
+                        </div>
+                    )}
+                    {isStockView && typeColumnIndex !== -1 && (
+                        <div className="flex-1 max-w-[200px]"><label className="text-cream/80 text-[10px] font-bold uppercase mb-1 block">Type:</label>
+                            <select value={selectedType} onChange={(e) => setSelectedType(e.target.value)} className="w-full px-3 py-2 bg-charcoal/40 border border-charcoal/20 rounded-lg text-cream text-sm font-bold focus:ring-2 focus:ring-pale-yellow outline-none">
+                                {types.map(t => <option key={t} value={t} className="bg-charcoal">{t}</option>)}
+                            </select>
+                        </div>
+                    )}
+                </div>
+            )}
 
-            <div className="overflow-x-auto rounded-lg border border-charcoal/50 shadow-inner bg-charcoal/10">
-                <table className="min-w-full border-collapse">
-                    <thead className="bg-charcoal/90 sticky top-0 z-10">
-                        <tr>
-                            {headers.map((header, cIdx) => (
-                                <th key={cIdx} className="px-4 py-3 text-left text-xs font-bold text-pale-yellow uppercase tracking-wider border-b border-teal/40 whitespace-nowrap">{header}</th>
-                            ))}
-                        </tr>
-                    </thead>
-                    <tbody className={isAc450 ? "" : "divide-y divide-teal/10"}>
-                        {filteredBodyRows.length > 0 ? (
-                            filteredBodyRows.map((row, rIdx) => (
-                                <tr key={rIdx} className={`${isPMView && rIdx % 2 === 0 ? 'bg-charcoal/10' : ''} ${isAc450 ? 'border-b border-pale-yellow/40' : ''} hover:bg-charcoal/40 transition-colors`}>
-                                    {row.map((cell, cIdx) => (
-                                        <td key={cIdx} className="px-4 py-4 whitespace-nowrap text-sm text-cream/90 border-r border-teal/5 last:border-r-0">
-                                            {renderCellValue(cell, headers[cIdx] || '')}
-                                        </td>
-                                    ))}
+            {isEquipmentView ? (
+                viewingCabinetRow ? renderCabinetDetails() : (
+                    <div className="overflow-x-auto rounded-xl border border-charcoal/50 shadow-2xl bg-charcoal/10">
+                        <table className="min-w-full border-collapse">
+                            <thead className="bg-charcoal sticky top-0 z-40">
+                                <tr>
+                                    <th className="px-5 py-4 text-left text-[11px] font-black text-cream/70 uppercase tracking-widest border-b border-teal/40">Area</th>
+                                    <th className="px-5 py-4 text-left text-[11px] font-black text-cream/70 uppercase tracking-widest border-b border-teal/40">Cabinet</th>
                                 </tr>
-                            ))
-                        ) : (
-                            <tr><td colSpan={headers.length} className="px-4 py-12 text-center text-cream/50 italic">ไม่พบข้อมูล</td></tr>
-                        )}
-                    </tbody>
-                </table>
-            </div>
+                            </thead>
+                            <tbody className="divide-y divide-white/20">
+                                {filteredBodyRows.length > 0 ? filteredBodyRows.map((row, rIdx) => (
+                                    <tr key={rIdx} className="hover:bg-charcoal/40 transition-colors group">
+                                        <td className="px-5 py-4 whitespace-nowrap text-sm font-medium text-cream border-b border-white/10">{row[areaIdx]}</td>
+                                        <td className="px-5 py-4 whitespace-nowrap text-sm font-medium text-cream flex items-center justify-between border-b border-white/10">
+                                            <span>{row[cabIdx]}</span>
+                                            <button onClick={() => setViewingCabinetRow(row)} className="ml-4 p-2 bg-pale-yellow/10 hover:bg-pale-yellow text-pale-yellow hover:text-charcoal rounded-lg border border-pale-yellow/30 transition-all flex items-center gap-1 text-[10px] font-black uppercase">View Details</button>
+                                        </td>
+                                    </tr>
+                                )) : (
+                                    <tr><td colSpan={2} className="px-5 py-20 text-center text-cream/30 italic">No cabinets found.</td></tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                )
+            ) : (
+                <div className="overflow-x-auto rounded-xl border border-charcoal/50 shadow-2xl bg-charcoal/10 max-h-[600px] overflow-y-auto">
+                    <table className="min-w-full border-collapse">
+                        <thead className="bg-charcoal sticky top-0 z-40">
+                            <tr>
+                                {processedData && processedData[0]?.map((h, i) => (
+                                    <th key={i} className="px-5 py-4 text-left text-[10px] font-black text-cream/70 uppercase tracking-wider border-b border-teal/40 whitespace-nowrap">{h}</th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/20">
+                            {filteredBodyRows.length > 0 ? filteredBodyRows.map((row, rIdx) => (
+                                <tr key={rIdx} className="hover:bg-charcoal/40 transition-colors">
+                                    {row.map((cell, cIdx) => {
+                                        const isImage = String(cell).startsWith('data:image');
+                                        return (
+                                            <td key={cIdx} className="px-5 py-4 whitespace-nowrap text-xs text-cream/90 border-b border-white/10">
+                                                {isImage ? (
+                                                    <button onClick={() => setPreviewImage({ url: String(cell), title: `Record ${rIdx + 1}` })} className="h-10 w-16 bg-charcoal/50 rounded overflow-hidden hover:ring-2 hover:ring-pale-yellow transition-all">
+                                                        <img src={String(cell)} className="h-full w-full object-cover" alt="Cell" />
+                                                    </button>
+                                                ) : String(cell)}
+                                            </td>
+                                        );
+                                    })}
+                                </tr>
+                            )) : (
+                                <tr><td colSpan={processedData?.[0]?.length || 1} className="px-5 py-20 text-center text-cream/30 italic">No records found.</td></tr>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            )}
 
             {previewImage && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md animate-fadeIn" onClick={() => setPreviewImage(null)}>
-                    <div className="relative max-w-5xl w-full flex flex-col items-center">
-                        <button className="absolute -top-14 right-0 text-cream bg-charcoal/50 p-2 rounded-full"><svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg></button>
-                        <div className="bg-charcoal p-2 rounded-lg shadow-2xl border border-white/10" onClick={(e) => e.stopPropagation()}><img src={previewImage.url} alt={previewImage.title} className="max-w-full max-h-[80vh] object-contain rounded" /></div>
-                        <p className="mt-4 text-pale-yellow text-xl font-medium">{previewImage.title}</p>
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md" onClick={() => setPreviewImage(null)}>
+                    <div className="relative max-w-4xl w-full" onClick={e => e.stopPropagation()}>
+                        <button className="absolute -top-12 right-0 text-white font-bold" onClick={() => setPreviewImage(null)}>Close [X]</button>
+                        <img src={previewImage.url} alt={previewImage.title} className="w-full h-auto rounded-lg shadow-2xl max-h-[80vh] object-contain" />
+                        <p className="mt-4 text-center text-pale-yellow font-bold uppercase">{previewImage.title}</p>
                     </div>
                 </div>
             )}
