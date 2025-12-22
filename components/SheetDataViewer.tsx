@@ -12,6 +12,83 @@ interface SheetDataViewerProps {
 
 const DEFAULT_GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx03kVQ0fRNdbIeE0e9hfhiWAIj4F2iPT25B06WVoZwSZLl60-1ef8ypap3FST8L_F4/exec';
 
+// Helper to parse custom date formats used in PM sheets: "DD/Mon/YYYY HH:mm", "DD/MM/YYYY" or ISO strings
+const parseCustomDate = (dateStr: string): number => {
+    if (!dateStr || typeof dateStr !== 'string') return 0;
+    try {
+        // Handle ISO string format (e.g., 2025-11-26T17:00:00.000Z)
+        if (dateStr.includes('T')) {
+            const d = new Date(dateStr);
+            return isNaN(d.getTime()) ? 0 : d.getTime();
+        }
+
+        const dateTimeParts = dateStr.split(' ');
+        const datePart = dateTimeParts[0];
+        const timePart = dateTimeParts[1] || '00:00';
+        
+        const dateParts = datePart.split('/');
+        if (dateParts.length !== 3) {
+            const d = new Date(dateStr);
+            return isNaN(d.getTime()) ? 0 : d.getTime();
+        }
+
+        const day = parseInt(dateParts[0], 10);
+        const monStr = dateParts[1];
+        const year = parseInt(dateParts[2], 10);
+
+        const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        let month = monthNames.findIndex(m => m.toLowerCase() === monStr.toLowerCase());
+        
+        // Handle DD/MM/YYYY if Mon part is numeric
+        if (month === -1) {
+            month = parseInt(monStr, 10) - 1;
+        }
+
+        const [hours, minutes] = timePart.split(':').map(p => parseInt(p || '0', 10));
+        
+        const d = new Date(year, month, day, hours || 0, minutes || 0);
+        return isNaN(d.getTime()) ? 0 : d.getTime();
+    } catch (e) {
+        return 0;
+    }
+};
+
+/**
+ * ตรวจสอบว่าเป็นรูปภาพหรือไม่ (รองรับทั้ง Base64 และ URL จาก Google Drive)
+ */
+const checkIfImage = (val: any): boolean => {
+    const str = String(val || '').trim();
+    if (str.startsWith('data:image')) return true;
+    if (str.startsWith('http') && (str.includes('drive.google.com') || str.match(/\.(jpeg|jpg|gif|png|webp)$/i))) return true;
+    return false;
+};
+
+// Helper to format value for display, specifically stripping time and handling ISO strings
+const formatDisplayValue = (val: any, header: string): string => {
+    const strVal = String(val || '').trim();
+    if (!strVal) return '';
+    
+    // หากเป็นลิงก์รูปภาพ ไม่ต้อง format
+    if (checkIfImage(strVal)) return strVal;
+    
+    const lowerHeader = header.toLowerCase();
+    if (lowerHeader === 'date' || lowerHeader === 'วันที่') {
+        // Handle ISO format (e.g., 2025-11-26T17:00:00.000Z)
+        if (strVal.includes('T')) {
+            const datePart = strVal.split('T')[0]; // "2025-11-26"
+            const parts = datePart.split('-');
+            if (parts.length === 3) {
+                // Convert YYYY-MM-DD to DD/MM/YYYY for consistency
+                return `${parts[2]}/${parts[1]}/${parts[0]}`;
+            }
+            return datePart;
+        }
+        // Handle space separated like "15/05/2024 14:30"
+        return strVal.split(' ')[0];
+    }
+    return strVal;
+};
+
 const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType, customScriptUrl }) => {
     const [data, setData] = useState<string[][] | null>(null);
     const [loading, setLoading] = useState(true);
@@ -24,6 +101,7 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
     const [showSearch, setShowSearch] = useState(false);
     const [previewImage, setPreviewImage] = useState<{ url: string, title: string } | null>(null);
     const [viewingCabinetRow, setViewingCabinetRow] = useState<string[] | null>(null);
+    const [viewingPMRow, setViewingPMRow] = useState<string[] | null>(null);
     
     const isMountedRef = useRef(true);
     const searchInputRef = useRef<HTMLInputElement>(null);
@@ -66,6 +144,7 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
         setSearchTerm('');
         setShowSearch(false);
         setViewingCabinetRow(null);
+        setViewingPMRow(null);
         
         const intervalId = setInterval(() => fetchData(false), 60000);
         return () => clearInterval(intervalId);
@@ -75,12 +154,14 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
         if (isPMView && data && data.length > 0) {
             const headers = data[0];
             const body = data.slice(1);
+            
+            // Robust sorting for PM data by the date in column index 1
             body.sort((a, b) => {
-                const dateA = new Date(a[1]);
-                const dateB = new Date(b[1]);
-                if (isNaN(dateA.getTime())) return 1;
-                if (isNaN(dateB.getTime())) return -1;
-                return dateB.getTime() - dateA.getTime();
+                const timeA = parseCustomDate(String(a[1] || ''));
+                const timeB = parseCustomDate(String(b[1] || ''));
+                
+                // Sort descending (latest first)
+                return timeB - timeA;
             });
             return [headers, ...body];
         }
@@ -102,7 +183,6 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
         const unique = new Set<string>();
         for (let i = headerRowCount; i < processedData.length; i++) {
             const val = processedData[i][typeIdx] ? String(processedData[i][typeIdx]).trim() : '';
-            // Only add types that are not empty, not a dash, and not zero
             if (val && val !== '-' && val !== '0') unique.add(val);
         }
         return { types: ['All', ...Array.from(unique).sort()], typeColumnIndex: typeIdx };
@@ -126,13 +206,10 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
         let rows = processedData?.slice(headerRowCount) || [];
         
         if (isStockView && typeColumnIndex !== -1) {
-            // First pass: Only show rows that actually have a valid type
             rows = rows.filter(r => {
                 const val = r[typeColumnIndex] ? String(r[typeColumnIndex]).trim() : '';
                 return val !== '' && val !== '-' && val !== '0';
             });
-            
-            // Second pass: Filter by selected type dropdown
             if (selectedType !== 'All') {
                 rows = rows.filter(r => String(r[typeColumnIndex]).trim() === selectedType);
             }
@@ -224,6 +301,56 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
         );
     };
 
+    const renderPMDetails = () => {
+        if (!viewingPMRow || !processedData) return null;
+        const headers = processedData[0];
+        const row = viewingPMRow;
+
+        return (
+            <div className="animate-fadeIn space-y-6 pb-12">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-pale-yellow/20 pb-4">
+                    <div>
+                        <h4 className="text-xl font-black text-pale-yellow uppercase tracking-tight">Record Details</h4>
+                        <p className="text-cream/60 text-xs font-bold">{headers[1] || 'Date'}: {formatDisplayValue(row[1], headers[1] || 'Date') || 'N/A'}</p>
+                    </div>
+                    <button onClick={() => setViewingPMRow(null)} className="bg-charcoal/50 hover:bg-charcoal text-cream px-6 py-2 rounded-full border border-pale-yellow/30 transition-all font-bold text-sm flex items-center gap-2 group">
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 transform group-hover:-translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+                        BACK TO LIST
+                    </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {headers.map((header, idx) => {
+                        const rawVal = row[idx];
+                        const val = String(rawVal || '').trim();
+                        if (val === '') return null;
+
+                        const isImage = checkIfImage(val);
+                        const displayVal = isImage ? val : formatDisplayValue(val, header);
+
+                        return (
+                            <div key={idx} className="bg-charcoal/30 rounded-lg p-4 border border-white/5 flex flex-col gap-1 hover:border-pale-yellow/20 transition-colors shadow-sm">
+                                <span className="text-[10px] font-black text-pale-yellow/70 uppercase tracking-widest">{header}</span>
+                                {isImage ? (
+                                    <div className="mt-2 rounded-lg overflow-hidden border border-white/10 max-w-sm">
+                                        <img 
+                                            src={val} 
+                                            alt={header} 
+                                            className="w-full h-auto cursor-pointer hover:scale-[1.02] transition-transform duration-300"
+                                            onClick={() => setPreviewImage({ url: val, title: header })}
+                                        />
+                                    </div>
+                                ) : (
+                                    <span className="text-cream font-medium text-sm break-words leading-relaxed">{displayVal}</span>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+        );
+    };
+
     if (loading) return <div className="flex flex-col items-center justify-center p-12 bg-teal rounded-lg"><LoadingSpinner /><p className="mt-4 text-cream/70">Loading Inventory Data...</p></div>;
     if (error) return <div className="flex flex-col items-center justify-center p-8 bg-red-500/10 border border-red-500 text-red-300 rounded-lg"><ErrorIcon /><h3 className="text-xl font-semibold mt-4">Load Failed</h3><p>{error}</p></div>;
 
@@ -235,7 +362,7 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
                 <button onClick={() => fetchData(false)} className="text-cream hover:text-pale-yellow p-2 rounded-full hover:bg-charcoal/30 transition-all"><RefreshIcon className={`h-6 w-6 ${isRefreshing ? 'animate-spin' : ''}`} /></button>
             </div>
             
-            {!viewingCabinetRow && (
+            {!viewingCabinetRow && !viewingPMRow && (
                 <div className="mb-6 space-y-4">
                     {showSearch && (
                         <div className="relative w-full animate-fadeIn">
@@ -288,7 +415,7 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
                         </table>
                     </div>
                 )
-            ) : (
+            ) : isPMView && viewingPMRow ? renderPMDetails() : (
                 <div className="overflow-x-auto rounded-xl border border-charcoal/50 shadow-2xl bg-charcoal/10 max-h-[600px] overflow-y-auto">
                     <table className="min-w-full border-collapse">
                         <thead className="bg-charcoal sticky top-0 z-40">
@@ -300,16 +427,28 @@ const SheetDataViewer: React.FC<SheetDataViewerProps> = ({ title, area, dataType
                         </thead>
                         <tbody className="divide-y divide-white/20">
                             {filteredBodyRows.length > 0 ? filteredBodyRows.map((row, rIdx) => (
-                                <tr key={rIdx} className="hover:bg-charcoal/40 transition-colors">
+                                <tr 
+                                    key={rIdx} 
+                                    className={`hover:bg-charcoal/40 transition-colors ${isPMView ? 'cursor-pointer group' : ''}`}
+                                    onClick={isPMView ? () => setViewingPMRow(row) : undefined}
+                                >
                                     {row.map((cell, cIdx) => {
-                                        const isImage = String(cell).startsWith('data:image');
+                                        const isImage = checkIfImage(cell);
+                                        const header = processedData ? processedData[0][cIdx] : '';
+                                        const displayVal = isImage ? cell : formatDisplayValue(cell, header);
+                                        
                                         return (
-                                            <td key={cIdx} className="px-5 py-4 whitespace-nowrap text-xs text-cream/90 border-b border-white/10">
+                                            <td key={cIdx} className="px-5 py-4 whitespace-nowrap text-xs text-cream/90 border-b border-white/10 relative">
                                                 {isImage ? (
-                                                    <button onClick={() => setPreviewImage({ url: String(cell), title: `Record ${rIdx + 1}` })} className="h-10 w-16 bg-charcoal/50 rounded overflow-hidden hover:ring-2 hover:ring-pale-yellow transition-all">
+                                                    <button onClick={(e) => { e.stopPropagation(); setPreviewImage({ url: String(cell), title: `Record ${rIdx + 1}` }); }} className="h-10 w-16 bg-charcoal/50 rounded overflow-hidden hover:ring-2 hover:ring-pale-yellow transition-all">
                                                         <img src={String(cell)} className="h-full w-full object-cover" alt="Cell" />
                                                     </button>
-                                                ) : String(cell)}
+                                                ) : String(displayVal)}
+                                                {isPMView && cIdx === row.length - 1 && (
+                                                    <div className="absolute right-2 inset-y-0 flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                                        <span className="text-[10px] font-bold text-pale-yellow px-2 py-1 bg-charcoal rounded border border-pale-yellow/30">VIEW</span>
+                                                    </div>
+                                                )}
                                             </td>
                                         );
                                     })}

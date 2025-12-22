@@ -13,6 +13,35 @@ function getSS() {
   }
 }
 
+/**
+ * ฟังก์ชันสำหรับบันทึกรูปภาพ Base64 ลงใน Google Drive และคืนค่าเป็น URL ลิงก์สั้น
+ */
+function saveImageToDrive(base64Data, fileName) {
+  if (!base64Data || typeof base64Data !== 'string' || base64Data.indexOf('data:image') !== 0) {
+    return base64Data;
+  }
+  
+  try {
+    const folderName = "InvenGo_PM_Photos";
+    const folders = DriveApp.getFoldersByName(folderName);
+    const folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+    
+    const contentType = base64Data.substring(5, base64Data.indexOf(';'));
+    const bytes = Utilities.base64Decode(base64Data.split(',')[1]);
+    const blob = Utilities.newBlob(bytes, contentType, fileName);
+    const file = folder.createFile(blob);
+    
+    // ตั้งค่าให้ใครที่มีลิงก์สามารถดูได้ (สำหรับการแสดงผลใน Web App)
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    
+    // คืนค่าเป็น Direct Link สำหรับแสดงผลรูปภาพ
+    return "https://drive.google.com/uc?export=view&id=" + file.getId();
+  } catch (e) {
+    console.error("Error saving image: " + e.toString());
+    return base64Data; // หากล้มเหลวให้เก็บ Base64 เดิมไว้ก่อน
+  }
+}
+
 function doGet(e) {
   var action = e.parameter.action;
   try {
@@ -55,10 +84,6 @@ function doPost(e) {
   }
 }
 
-/**
- * ดึงข้อมูลหลักสำหรับตารางแสดงผล
- * ปรับปรุงให้ดึงข้อมูล A-HO (1-225) สำหรับ Equipment
- */
 function handleGetData(e) {
   var ss = getSS();
   var type = e.parameter.type;
@@ -75,7 +100,6 @@ function handleGetData(e) {
     else if (area === 'E/WTP') sheetName = 'E_WTP Equipment';
     else sheetName = 'Equipment';
   } else {
-    // Logic สำหรับ Stock
     if (area === 'Pulp 2') sheetName = 'Pulp 2 Stock and Status';
     else if (area === 'NPP11') sheetName = 'NPP11 Stock and Status';
     else if (area === 'E/WTP') {
@@ -89,8 +113,6 @@ function handleGetData(e) {
   var lastRow = sheet.getLastRow();
   if (lastRow === 0) return createJsonResponse({ success: true, data: [] });
 
-  // สำหรับ Equipment บังคับดึงถึงคอลัมน์ HO (ประมาณ 223 คอลัมน์ -> ใช้ 225 เพื่อความปลอดภัย)
-  // ส่วนข้อมูลประเภทอื่นใช้ getDataRange ปกติ
   var data;
   if (type === 'equipment') {
     var targetLastCol = 225; 
@@ -164,7 +186,21 @@ function handleCreatePmAc450Entry(e) {
   var ss = getSS();
   var sheet = ss.getSheetByName('PM AC450 Controller');
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-  var newRow = headers.map(function(h) { return e.parameter[h] || ''; });
+  
+  var wo = e.parameter[headers[0]] || "NoWO";
+  var timestamp = new Date().getTime();
+
+  var newRow = headers.map(function(h) {
+    var val = e.parameter[h] || '';
+    // ตรวจสอบว่าเป็นรูปภาพหรือไม่
+    if (typeof val === 'string' && val.indexOf('data:image') === 0) {
+      var safeHeader = h.replace(/[^a-z0-9]/gi, '_').substring(0, 15);
+      var fileName = "AC450_" + wo + "_" + safeHeader + "_" + timestamp + ".jpg";
+      return saveImageToDrive(val, fileName);
+    }
+    return val;
+  });
+  
   sheet.appendRow(newRow);
   return createJsonResponse({ success: true });
 }
@@ -172,8 +208,19 @@ function handleCreatePmAc450Entry(e) {
 function handleCreatePmUpsEntry(e) {
   var ss = getSS();
   var sheet = ss.getSheetByName('PM UPS');
+  
+  var wo = e.parameter['col1'] || "NoWO";
+  var timestamp = new Date().getTime();
+  
   var newRow = [];
-  for (var i = 1; i <= 30; i++) { newRow.push(e.parameter['col' + i] || ''); }
+  for (var i = 1; i <= 35; i++) {
+    var val = e.parameter['col' + i] || '';
+    if (typeof val === 'string' && val.indexOf('data:image') === 0) {
+      var fileName = "UPS_" + wo + "_col" + i + "_" + timestamp + ".jpg";
+      val = saveImageToDrive(val, fileName);
+    }
+    newRow.push(val);
+  }
   sheet.appendRow(newRow);
   return createJsonResponse({ success: true });
 }
